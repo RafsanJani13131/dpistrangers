@@ -25,6 +25,10 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [online, setOnline] = useState(0);
+  const [districtCounts, setDistrictCounts] = useState({});
+
+  const [discoveryDivision, setDiscoveryDivision] = useState("Dhaka");
+  const [showDiscovery, setShowDiscovery] = useState(false);
 
   const [connected, setConnected] = useState(socket.connected);
   const [matched, setMatched] = useState(false);
@@ -119,6 +123,10 @@ export default function App() {
       setOnline(count);
     }
 
+    function onDistrictCounts(counts) {
+      setDistrictCounts(counts || {});
+    }
+
     function onMatched() {
       setSearching(false);
       setMatched(true);
@@ -180,6 +188,7 @@ export default function App() {
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("online-count", onOnlineCount);
+    socket.on("district-counts", onDistrictCounts);
     socket.on("matched", onMatched);
     socket.on("message", onMessage);
     socket.on("stranger-typing", onTyping);
@@ -191,6 +200,7 @@ export default function App() {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       socket.off("online-count", onOnlineCount);
+      socket.off("district-counts", onDistrictCounts);
       socket.off("matched", onMatched);
       socket.off("message", onMessage);
       socket.off("stranger-typing", onTyping);
@@ -209,10 +219,14 @@ export default function App() {
     }
   }, [messages, typing]);
 
-  // START / NEXT STRANGER
+  // START CHAT
 
-  function startChat() {
+  function startChat(options = {}) {
     prepareSound();
+
+    const selectedMode = options.mode || mode;
+    const selectedDivision = options.division || division;
+    const selectedDistrict = options.district || district;
 
     if (!socket.connected) {
       setNotice("Connecting to server... Please wait.");
@@ -233,20 +247,47 @@ export default function App() {
 
     let key = "random";
 
-    if (mode === "district") {
-      key = `district-${district}`;
+    if (selectedMode === "district") {
+      key = `district-${selectedDistrict}`;
+      socket.emit("set-district", selectedDistrict);
     }
 
-    if (mode === "division") {
-      key = chatType === "all"
-        ? `division-${division}`
-        : `district-${district}`;
+    if (selectedMode === "division") {
+      if (chatType === "all") {
+        key = `division-${selectedDivision}`;
+      } else {
+        key = `district-${selectedDistrict}`;
+        socket.emit("set-district", selectedDistrict);
+      }
     }
 
     socket.emit("find-stranger", {
       mode: key,
-      division,
-      district
+      division: selectedDivision,
+      district: selectedDistrict
+    });
+  }
+
+  // DISTRICT DISCOVERY CLICK
+
+  function startDistrictChat(name) {
+    const selectedDivision = Object.keys(divisions).find(item =>
+      divisions[item].includes(name)
+    );
+
+    if (!selectedDivision) return;
+
+    setDivision(selectedDivision);
+    setDistrict(name);
+    setMode("district");
+    setChatType("specific");
+
+    socket.emit("set-district", name);
+
+    startChat({
+      mode: "district",
+      division: selectedDivision,
+      district: name
     });
   }
 
@@ -469,6 +510,91 @@ export default function App() {
           </div>
         </div>
 
+        {/* DISTRICT DISCOVERY BUTTON */}
+
+        <button
+          onClick={() => setShowDiscovery(!showDiscovery)}
+          style={{
+            ...buttonStyle,
+            background: showDiscovery ? "#087f5b" : "#164eaa",
+            textAlign: "left"
+          }}
+        >
+          🇧🇩 District Discovery {showDiscovery ? "▲" : "▼"}
+        </button>
+
+        {/* DISTRICT DISCOVERY PANEL */}
+
+        {showDiscovery && (
+          <div style={{
+            background: colors.box,
+            border: `1px solid ${colors.border}`,
+            borderRadius: "13px",
+            padding: "12px",
+            maxHeight: "210px",
+            overflowY: "auto"
+          }}>
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "10px",
+              marginBottom: "12px"
+            }}>
+              <strong>Explore Bangladesh's 64 Districts</strong>
+
+              <select
+                value={discoveryDivision}
+                onChange={e => setDiscoveryDivision(e.target.value)}
+                style={selectStyle}
+              >
+                {Object.keys(divisions).map(item => (
+                  <option key={item} value={item}>
+                    {item} Division
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+              gap: "8px"
+            }}>
+              {divisions[discoveryDivision].map(name => (
+                <button
+                  key={name}
+                  onClick={() => startDistrictChat(name)}
+                  style={{
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: "9px",
+                    padding: "10px",
+                    background: colors.card,
+                    color: colors.text,
+                    cursor: "pointer",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "5px",
+                    fontSize: "12px"
+                  }}
+                >
+                  <span>{name}</span>
+
+                  <span style={{
+                    color: "#22c55e",
+                    fontWeight: "bold",
+                    whiteSpace: "nowrap"
+                  }}>
+                    🟢 {districtCounts[name] || 0}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* CHAT MODE */}
 
         <div style={{
@@ -566,8 +692,6 @@ export default function App() {
             </p>
           )}
 
-          {/* MESSAGES */}
-
           {messages.map(message => (
             <div
               key={message.id}
@@ -583,8 +707,6 @@ export default function App() {
                   : "flex-start"
               }}
             >
-              {/* MESSAGE BUBBLE */}
-
               <div style={{
                 background: message.sender === "me"
                   ? colors.mine
@@ -598,8 +720,6 @@ export default function App() {
               }}>
                 {message.text}
               </div>
-
-              {/* STATUS OUTSIDE BUBBLE */}
 
               {message.sender === "me" && (
                 <small style={{
@@ -615,8 +735,6 @@ export default function App() {
               )}
             </div>
           ))}
-
-          {/* TYPING ANIMATION */}
 
           {typing && (
             <div style={{
@@ -701,9 +819,7 @@ export default function App() {
             onClick={startChat}
             style={{
               ...buttonStyle,
-              background: "#2563eb",
-              opacity: 1,
-              cursor: "pointer"
+              background: "#2563eb"
             }}
           >
             {searching ? "Finding..." : "🔍 Start / Next Stranger"}

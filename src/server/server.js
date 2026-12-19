@@ -1,12 +1,12 @@
 import express from "express";
 import http from "http";
-import { Server } from "socket.io";
 import cors from "cors";
+import { Server } from "socket.io";
 
 const app = express();
-const server = http.createServer(app);
-
 app.use(cors());
+
+const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
@@ -17,200 +17,243 @@ const io = new Server(server, {
 
 const waitingUsers = new Map();
 const partners = new Map();
+const typingUsers = new Set();
+const userDistricts = new Map();
 
+const districts = [
+  "Dhaka", "Gazipur", "Narayanganj", "Narsingdi",
+  "Tangail", "Kishoreganj", "Manikganj", "Munshiganj",
+  "Faridpur", "Gopalganj", "Madaripur", "Rajbari",
+  "Shariatpur",
+
+  "Chattogram", "Cox's Bazar", "Cumilla",
+  "Brahmanbaria", "Chandpur", "Feni", "Noakhali",
+  "Lakshmipur", "Khagrachhari", "Rangamati", "Bandarban",
+
+  "Rajshahi", "Natore", "Naogaon", "Chapainawabganj",
+  "Pabna", "Sirajganj", "Bogura", "Joypurhat",
+
+  "Khulna", "Bagerhat", "Satkhira", "Jashore",
+  "Jhenaidah", "Magura", "Narail", "Kushtia",
+  "Chuadanga", "Meherpur",
+
+  "Barishal", "Bhola", "Patuakhali",
+  "Barguna", "Jhalokati", "Pirojpur",
+
+  "Sylhet", "Sunamganj", "Moulvibazar", "Habiganj",
+
+  "Rangpur", "Dinajpur", "Thakurgaon", "Panchagarh",
+  "Nilphamari", "Lalmonirhat", "Kurigram", "Gaibandha",
+
+  "Mymensingh", "Jamalpur", "Netrokona", "Sherpur"
+];
+
+// WEBSITE
 app.get("/", (req, res) => {
   res.send("District Stranger Server is Running!");
 });
 
-// Remove User From Queue
-function removeFromQueue(socketId) {
+// TOTAL ONLINE
+function getOnlineCount() {
+  io.emit("online-count", io.engine.clientsCount);
+}
 
-  for (const [key, users] of waitingUsers) {
+// DISTRICT ONLINE COUNTS
+function getDistrictCounts() {
+  const counts = {};
 
+  districts.forEach(district => {
+    counts[district] = 0;
+  });
+
+  for (const district of userDistricts.values()) {
+    if (counts[district] !== undefined) {
+      counts[district]++;
+    }
+  }
+
+  io.emit("district-counts", counts);
+}
+
+// REMOVE FROM WAITING
+function removeFromWaiting(socketId) {
+  for (const [key, users] of waitingUsers.entries()) {
     waitingUsers.set(
       key,
       users.filter(id => id !== socketId)
     );
-
   }
-
 }
 
-// Leave Chat
-function leaveChat(socket) {
-
-  removeFromQueue(socket.id);
-
+// LEAVE CHAT
+function leaveCurrentChat(socket, notify = true) {
   const partnerId = partners.get(socket.id);
 
   if (partnerId) {
+    if (notify) {
+      io.to(partnerId).emit("stranger-left");
+    }
 
-    partners.delete(socket.id);
     partners.delete(partnerId);
-
-    io.to(partnerId).emit("stranger-left");
-
-    console.log("Chat ended:", socket.id);
-
+    typingUsers.delete(partnerId);
   }
 
+  partners.delete(socket.id);
+  typingUsers.delete(socket.id);
+
+  removeFromWaiting(socket.id);
+
+  socket.emit("stranger-stop-typing");
 }
 
-// Socket Connection
-io.on("connection", (socket) => {
+// CONNECTION
+io.on("connection", socket => {
 
   console.log("User connected:", socket.id);
 
-  // LIVE ONLINE USERS COUNTER
-  io.emit("online-count", io.of("/").sockets.size);
+  getOnlineCount();
+  getDistrictCounts();
 
+  // SELECT DISTRICT
+  socket.on("set-district", district => {
 
-  // Find Stranger
-  socket.on("find-stranger", ({ mode, district, division }) => {
+    if (!districts.includes(district)) return;
 
-    console.log("Find Stranger:", socket.id, mode, district, division);
+    userDistricts.set(socket.id, district);
 
-    leaveChat(socket);
-    removeFromQueue(socket.id);
+    console.log("User District:", socket.id, district);
 
-    let key = "random";
+    getDistrictCounts();
+  });
 
-    if (mode === "district" && district) {
-      key = `district-${district}`;
+  // FIND STRANGER
+  socket.on("find-stranger", data => {
+
+    leaveCurrentChat(socket);
+
+    const mode =
+      typeof data === "string" ? data : data?.mode;
+
+    if (!mode) return;
+
+    if (data?.district && districts.includes(data.district)) {
+      userDistricts.set(socket.id, data.district);
+      getDistrictCounts();
     }
 
-    if (mode === "division" && division) {
-      key = `division-${division}`;
-    }
+    console.log("Find Stranger:", socket.id, mode);
 
-    const users = waitingUsers.get(key) || [];
+    const users = waitingUsers.get(mode) || [];
 
-    const index = users.findIndex(id =>
-      id !== socket.id &&
-      io.sockets.sockets.has(id) &&
-      !partners.has(id)
+    const partnerId = users.find(
+      id =>
+        id !== socket.id &&
+        io.sockets.sockets.has(id)
     );
 
-    if (index !== -1) {
+    if (partnerId) {
 
-      const partnerId = users.splice(index, 1)[0];
+      waitingUsers.set(
+        mode,
+        users.filter(id => id !== partnerId)
+      );
 
       partners.set(socket.id, partnerId);
       partners.set(partnerId, socket.id);
 
-      waitingUsers.set(key, users);
-
       socket.emit("matched");
       io.to(partnerId).emit("matched");
 
-      console.log("Two users matched!");
+      console.log("Matched:", socket.id, partnerId);
 
     } else {
 
-      users.push(socket.id);
-      waitingUsers.set(key, users);
-
-      socket.emit("waiting");
+      waitingUsers.set(mode, [...users, socket.id]);
 
       console.log("User waiting:", socket.id);
-
     }
-
   });
 
-
-  // Chat Message
-  socket.on("chat-message", (data) => {
+  // UNLIMITED MESSAGES
+  socket.on("message", data => {
 
     const partnerId = partners.get(socket.id);
 
     if (!partnerId) return;
 
-    if (typeof data.text !== "string") return;
+    const message =
+      typeof data === "string" ? data : data?.text;
 
-    const text = data.text.trim();
+    if (typeof message !== "string" || !message.trim()) return;
 
-    if (!text || text.length > 2000) return;
-
-    io.to(partnerId).emit("chat-message", {
-      id: data.id,
-      text,
-      timestamp: Date.now()
+    io.to(partnerId).emit("message", {
+      text: message
     });
 
-    socket.emit("message-sent", {
-      id: data.id
-    });
+    typingUsers.delete(socket.id);
 
+    io.to(partnerId).emit("stranger-stop-typing");
   });
 
-
-  // Typing
+  // TYPING
   socket.on("typing", () => {
 
     const partnerId = partners.get(socket.id);
 
-    if (partnerId) {
-      io.to(partnerId).emit("stranger-typing");
-    }
+    if (!partnerId) return;
 
+    typingUsers.add(socket.id);
+
+    io.to(partnerId).emit("stranger-typing");
   });
 
-
-  // Stop Typing
+  // STOP TYPING
   socket.on("stop-typing", () => {
 
     const partnerId = partners.get(socket.id);
 
+    typingUsers.delete(socket.id);
+
     if (partnerId) {
       io.to(partnerId).emit("stranger-stop-typing");
     }
-
   });
 
-
-  // Message Seen
-  socket.on("message-seen", (data) => {
+  // SEEN
+  socket.on("message-seen", () => {
 
     const partnerId = partners.get(socket.id);
 
     if (partnerId) {
-      io.to(partnerId).emit("message-seen", {
-        id: data.id
-      });
+      io.to(partnerId).emit("message-seen");
     }
-
   });
 
-
-  // Leave Chat
+  // LEAVE CHAT
   socket.on("leave-chat", () => {
-
-    leaveChat(socket);
-
-    console.log("User left:", socket.id);
-
+    leaveCurrentChat(socket);
   });
 
-
-  // Disconnect
+  // DISCONNECT
   socket.on("disconnect", () => {
-
-    leaveChat(socket);
 
     console.log("User disconnected:", socket.id);
 
-    // UPDATE ONLINE USERS COUNT
-    io.emit("online-count", io.of("/").sockets.size);
+    leaveCurrentChat(socket);
 
+    userDistricts.delete(socket.id);
+
+    getOnlineCount();
+    getDistrictCounts();
   });
 
 });
 
+// SERVER START
+const PORT = process.env.PORT || 3001;
 
-// Start Server
-server.listen(3001, "0.0.0.0", () => {
-
-  console.log("District Stranger Server running on port 3001");
-
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(
+    `District Stranger Server running on port ${PORT}`
+  );
 });
