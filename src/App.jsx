@@ -26,6 +26,7 @@ export default function App() {
   const [districtCounts, setDistrictCounts] = useState({});
   const [discoveryDivision, setDiscoveryDivision] = useState("Dhaka");
   const [showDiscovery, setShowDiscovery] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [connected, setConnected] = useState(false);
   const [matched, setMatched] = useState(false);
@@ -317,6 +318,7 @@ export default function App() {
     setStrangerLeft(false);
     setSearching(true);
     setShowDiscovery(false);
+    setMenuOpen(false);
 
     socket.emit("find-stranger", `district-${name}`);
   }
@@ -575,7 +577,7 @@ export default function App() {
           boxShadow: "0 15px 45px rgba(0,0,0,.4)"
         }}>
           <div style={{ textAlign: "center", fontSize: 25, fontWeight: 900 }}>
-            BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+            DPI <span style={{ color: "#22c55e" }}>STRANGERS</span>
           </div>
           <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 12, marginTop: 6 }}>
             Community Rules & Safety Guidelines
@@ -678,30 +680,21 @@ export default function App() {
         <header style={styles.header}>
           <div>
             <div className="desktop-title" style={{ fontWeight: 900, fontSize: 17, letterSpacing: 1 }}>
-              BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+              DPI <span style={{ color: "#22c55e" }}>STRANGERS</span>
             </div>
             <div style={{ fontSize: 9, color: muted, marginTop: 2 }}>
               Anonymous Chat • Across Bangladesh
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12, color: muted }}>
-              🟢 {online} Online
-            </span>
-
+          <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: muted }}>🟢 {online} Online</span>
             <button
-              style={{ ...styles.button, background: dark ? "#263247" : "#e2e8f0", color: text }}
-              onClick={() => setSoundEnabled(!soundEnabled)}
+              aria-label="Open menu"
+              onClick={() => setMenuOpen((open) => !open)}
+              style={{ ...styles.button, minWidth: 38, fontSize: 20, padding: "5px 10px", background: dark ? "#263247" : "#e2e8f0", color: text }}
             >
-              {soundEnabled ? "🔊 Sound On" : "🔇 Sound Off"}
-            </button>
-
-            <button
-              style={{ ...styles.button, background: dark ? "#263247" : "#e2e8f0", color: text }}
-              onClick={() => setDark(!dark)}
-            >
-              {dark ? "☀️ Light" : "🌙 Dark"}
+              ⋮
             </button>
           </div>
         </header>
@@ -737,109 +730,63 @@ export default function App() {
           </div>
         </div>
 
-        <div style={styles.panel}>
-          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 5 }}>
-            {["random", "division", "district"].map((item) => (
-              <button
-                key={item}
-                onClick={() => {
-                  setMode(item);
-                  setSearching(false);
-                  setMatched(false);
-                  setMessages([]);
-                }}
-                style={{
-                  ...styles.button,
-                  background: mode === item ? "#16a34a" : bubble,
-                  color: mode === item ? "white" : text
-                }}
-              >
-                {item === "random" ? "🌍 Random" : item === "division" ? "🏙️ Division Chat" : "📍 District Chat"}
+        {menuOpen && (
+          <div style={{ ...styles.panel, padding: 10 }}>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
+              {["random", "division", "district"].map((item) => (
+                <button
+                  key={item}
+                  onClick={() => {
+                    setMode(item);
+                    setSearching(false);
+                    setMatched(false);
+                    setMessages([]);
+                  }}
+                  style={{ ...styles.button, background: mode === item ? "#16a34a" : bubble, color: mode === item ? "white" : text }}
+                >
+                  {item === "random" ? "🌍 Random" : item === "division" ? "🏙️ Division Chat" : "📍 District Chat"}
+                </button>
+              ))}
+              <button onClick={() => setShowDiscovery(!showDiscovery)} style={{ ...styles.button, background: "#2563eb", color: "white" }}>
+                🧭 District Discovery
               </button>
-            ))}
-
-            <button
-              onClick={() => setShowDiscovery(!showDiscovery)}
-              style={{ ...styles.button, background: "#2563eb", color: "white" }}
-            >
-              🧭 District Discovery
-            </button>
-          </div>
-
-          {mode === "division" && (
-            <select
-              value={division}
-              onChange={(e) => setDivision(e.target.value)}
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                border: `1px solid ${border}`,
-                background: card,
-                color: text
-              }}
-            >
-              {Object.keys(divisions).map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          )}
-
-          {mode === "district" && (
-            <select
-              value={district}
-              onChange={(e) => {
-                setDistrict(e.target.value);
-                socket.emit("set-district", e.target.value);
-              }}
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                border: `1px solid ${border}`,
-                background: card,
-                color: text
-              }}
-            >
-              {Object.values(divisions).flat().map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          )}
-
-          {showDiscovery && (
-            <div style={{ marginTop: 12, borderTop: `1px solid ${border}`, paddingTop: 12 }}>
-              <h4 style={{ margin: "0 0 10px" }}>Discover Bangladesh</h4>
-
-              <select
-                value={discoveryDivision}
-                onChange={(e) => setDiscoveryDivision(e.target.value)}
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  background: card,
-                  color: text,
-                  border: `1px solid ${border}`,
-                  marginBottom: 10
-                }}
-              >
-                {Object.keys(divisions).map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {divisions[discoveryDivision].map((name) => (
-                  <button
-                    key={name}
-                    onClick={() => startDistrictChat(name)}
-                    style={{ ...styles.button, background: bubble, color: text }}
-                  >
-                    {name} · {districtCounts[name] || 0}
-                  </button>
-                ))}
-              </div>
             </div>
-          )}
-        </div>
+
+            {mode === "division" && (
+              <select value={division} onChange={(e) => setDivision(e.target.value)} style={{ padding: 9, borderRadius: 8, border: `1px solid ${border}`, background: card, color: text, marginBottom: 7 }}>
+                {Object.keys(divisions).map((name) => <option key={name}>{name}</option>)}
+              </select>
+            )}
+            {mode === "district" && (
+              <select value={district} onChange={(e) => { setDistrict(e.target.value); socket.emit("set-district", e.target.value); }} style={{ padding: 9, borderRadius: 8, border: `1px solid ${border}`, background: card, color: text, marginBottom: 7 }}>
+                {Object.values(divisions).flat().map((name) => <option key={name}>{name}</option>)}
+              </select>
+            )}
+            {showDiscovery && (
+              <div style={{ marginTop: 8, borderTop: `1px solid ${border}`, paddingTop: 8 }}>
+                <h4 style={{ margin: "0 0 8px" }}>Discover Bangladesh</h4>
+                <select value={discoveryDivision} onChange={(e) => setDiscoveryDivision(e.target.value)} style={{ padding: 9, borderRadius: 8, background: card, color: text, border: `1px solid ${border}`, marginBottom: 8 }}>
+                  {Object.keys(divisions).map((name) => <option key={name}>{name}</option>)}
+                </select>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {divisions[discoveryDivision].map((name) => (
+                    <button key={name} onClick={() => startDistrictChat(name)} style={{ ...styles.button, background: bubble, color: text }}>
+                      {name} · {districtCounts[name] || 0}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 7, marginTop: 8, borderTop: `1px solid ${border}`, paddingTop: 8 }}>
+              <button onClick={() => setSoundEnabled(!soundEnabled)} style={{ ...styles.button, background: bubble, color: text }}>
+                {soundEnabled ? "🔊 Sound On" : "🔇 Sound Off"}
+              </button>
+              <button onClick={() => setDark(!dark)} style={{ ...styles.button, background: bubble, color: text }}>
+                {dark ? "☀️ Light Mode" : "🌙 Dark Mode"}
+              </button>
+            </div>
+          </div>
+        )}
 
         <section
           className="main-chat"
@@ -879,7 +826,7 @@ export default function App() {
             {!matched && messages.length === 0 && (
               <div style={{ margin: "auto", textAlign: "center", color: muted, padding: 20 }}>
                 <div style={{ fontSize: 38 }}>🌍</div>
-                <h3 style={{ color: text }}>Welcome to BD Strangers</h3>
+                <h3 style={{ color: text }}>Welcome to DPI Strangers</h3>
                 <p style={{ fontSize: 13 }}>
                   {searching
                     ? "Looking for someone to chat with..."
@@ -1138,7 +1085,7 @@ export default function App() {
         </section>
 
         <div style={{ textAlign: "center", fontSize: 10, color: muted }}>
-          BD Strangers • Anonymous Bangladesh Chat
+          DPI Strangers • Anonymous Bangladesh Chat
         </div>
 
       </div>
@@ -1155,7 +1102,7 @@ export default function App() {
             borderRadius: 18, padding: 24, boxShadow: "0 20px 70px rgba(0,0,0,.5)"
           }}>
             <div style={{ fontSize: 25, fontWeight: 900, textAlign: "center" }}>
-              BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+              DPI <span style={{ color: "#22c55e" }}>STRANGERS</span>
             </div>
             <h2 style={{ textAlign: "center", margin: "10px 0 5px" }}>Community Rules</h2>
             <p style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, marginTop: 0 }}>Please read before entering the chat.</p>
