@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import socket from "./socket";
 
 const divisions = {
@@ -12,891 +12,1194 @@ const divisions = {
   Mymensingh: ["Mymensingh", "Jamalpur", "Netrokona", "Sherpur"]
 };
 
-export default function App() {
-  const [dark, setDark] = useState(
-    () => localStorage.getItem("district-theme") !== "light"
-  );
+const reactions = ["❤️", "😡", "😂", "😮", "👍", "😢"];
 
+export default function App() {
+  const [dark, setDark] = useState(() => localStorage.getItem("district-theme") !== "light");
   const [mode, setMode] = useState("random");
   const [division, setDivision] = useState("Dhaka");
   const [district, setDistrict] = useState("Dhaka");
-  const [chatType, setChatType] = useState("all");
 
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [online, setOnline] = useState(0);
   const [districtCounts, setDistrictCounts] = useState({});
-
   const [discoveryDivision, setDiscoveryDivision] = useState("Dhaka");
   const [showDiscovery, setShowDiscovery] = useState(false);
 
-  const [connected, setConnected] = useState(socket.connected);
+  const [connected, setConnected] = useState(false);
   const [matched, setMatched] = useState(false);
   const [searching, setSearching] = useState(false);
   const [typing, setTyping] = useState(false);
   const [strangerLeft, setStrangerLeft] = useState(false);
-  const [notice, setNotice] = useState("");
-
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [rulesAccepted, setRulesAccepted] = useState(
+    () => localStorage.getItem("bd-strangers-rules-accepted") === "yes"
+  );
+  const [rulesChecked, setRulesChecked] = useState(true);
+  const typingSoundPlayedRef = useRef(false);
 
-  const chatBoxRef = useRef(null);
-  const audioRef = useRef(null);
-  const soundRef = useRef(true);
-  const typingRef = useRef(false);
+  const [toast, setToast] = useState("");
+  const [selectedMessage, setSelectedMessage] = useState(null);
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+
+  const messagesEndRef = useRef(null);
+  const toastTimer = useRef(null);
   const typingTimer = useRef(null);
+  const longPressTimer = useRef(null);
+  const touchStart = useRef(null);
+  const audioRef = useRef(null);
 
-  // THEME
+  const bg = dark ? "#050914" : "#f1f5f9";
+  const card = dark ? "#0b1220" : "#ffffff";
+  const text = dark ? "#f1f5f9" : "#172033";
+  const muted = dark ? "#94a3b8" : "#64748b";
+  const border = dark ? "#1c2a42" : "#e2e8f0";
+  const bubble = dark ? "#111c31" : "#e2e8f0";
 
-  useEffect(() => {
-    localStorage.setItem("district-theme", dark ? "dark" : "light");
-    document.body.style.background = dark ? "#02040a" : "#eef3ff";
-  }, [dark]);
-
-  // SOUND
-
-  function prepareSound() {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-
-    if (!audioRef.current) {
-      audioRef.current = new AudioContext();
-    }
-
-    if (audioRef.current.state === "suspended") {
-      audioRef.current.resume();
-    }
+  function showToast(message) {
+    setToast(message);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 3500);
   }
 
   function playTypingSound() {
-    if (!soundRef.current || !audioRef.current) return;
+    if (!soundEnabled) return;
 
-    const audio = audioRef.current;
-    if (audio.state !== "running") return;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!audioRef.current) audioRef.current = new AudioContext();
 
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
+      const ctx = audioRef.current;
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
 
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(720, audio.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(
-      480,
-      audio.currentTime + 0.09
-    );
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.frequency.value = 650;
+      gain.gain.value = 0.035;
 
-    gain.gain.setValueAtTime(0.0001, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(
-      0.055,
-      audio.currentTime + 0.02
-    );
-    gain.gain.exponentialRampToValueAtTime(
-      0.0001,
-      audio.currentTime + 0.13
-    );
-
-    oscillator.connect(gain);
-    gain.connect(audio.destination);
-
-    oscillator.start();
-    oscillator.stop(audio.currentTime + 0.13);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 0.07);
+    } catch {}
   }
 
-  // SOCKET EVENTS
+  function playSentSound() {
+    if (!soundEnabled) return;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!audioRef.current) audioRef.current = new AudioContext();
+      const ctx = audioRef.current;
+      [740, 980].forEach((frequency, index) => {
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+        oscillator.type = "sine";
+        oscillator.frequency.value = frequency;
+        const start = ctx.currentTime + index * 0.085;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.045, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+        oscillator.start(start);
+        oscillator.stop(start + 0.1);
+      });
+    } catch {}
+  }
+
+  function acceptRules() {
+    if (!rulesChecked) return;
+    localStorage.setItem("bd-strangers-rules-accepted", "yes");
+    setRulesAccepted(true);
+  }
 
   useEffect(() => {
-    setConnected(socket.connected);
+    localStorage.setItem("district-theme", dark ? "dark" : "light");
+  }, [dark]);
 
-    function onConnect() {
-      setConnected(true);
-      setNotice("");
+  useEffect(() => {
+    const viewport = document.querySelector('meta[name="viewport"]');
+
+    if (viewport) {
+      viewport.setAttribute(
+        "content",
+        "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+      );
+    } else {
+      const meta = document.createElement("meta");
+      meta.name = "viewport";
+      meta.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
+      document.head.appendChild(meta);
     }
 
-    function onDisconnect() {
+    const stopGesture = (e) => e.preventDefault();
+    document.addEventListener("gesturestart", stopGesture);
+
+    return () => {
+      document.removeEventListener("gesturestart", stopGesture);
+      clearTimeout(toastTimer.current);
+      clearTimeout(typingTimer.current);
+      clearTimeout(longPressTimer.current);
+    };
+  }, []);
+
+  // Keep the whole chat interface inside the currently visible mobile viewport.
+  // When the phone keyboard opens, the chat area can scroll while the header,
+  // controls, chat room and message composer remain visible.
+  useEffect(() => {
+    const root = document.documentElement;
+    const updateVisibleHeight = () => {
+      const height = window.visualViewport?.height || window.innerHeight;
+      root.style.setProperty("--bd-visible-height", `${height}px`);
+    };
+
+    updateVisibleHeight();
+    window.visualViewport?.addEventListener("resize", updateVisibleHeight);
+    window.addEventListener("resize", updateVisibleHeight);
+
+    return () => {
+      window.visualViewport?.removeEventListener("resize", updateVisibleHeight);
+      window.removeEventListener("resize", updateVisibleHeight);
+      root.style.removeProperty("--bd-visible-height");
+    };
+  }, []);
+
+  useEffect(() => {
+    const onConnect = () => setConnected(true);
+
+    const onDisconnect = () => {
       setConnected(false);
       setMatched(false);
       setSearching(false);
-      setTyping(false);
-      typingRef.current = false;
-      setNotice("Connection lost. Please try again.");
-    }
+    };
 
-    function onOnlineCount(count) {
-      setOnline(count);
-    }
+    const onOnline = (count) => setOnline(count);
+    const onDistrictCounts = (counts) => setDistrictCounts(counts || {});
 
-    function onDistrictCounts(counts) {
-      setDistrictCounts(counts || {});
-    }
-
-    function onMatched() {
-      setSearching(false);
+    const onMatched = () => {
       setMatched(true);
+      setSearching(false);
       setStrangerLeft(false);
       setMessages([]);
-      setInput("");
-      setTyping(false);
-      typingRef.current = false;
-      setNotice("");
-    }
+      setReplyingTo(null);
+      setEditingMessage(null);
+      showToast("🟢 Stranger Connected! Start chatting!");
+    };
 
-    function onMessage(data) {
-      if (!data?.text) return;
-
-      setMessages(previous => [
-        ...previous,
+    const onMessage = (data) => {
+      setMessages((prev) => [
+        ...prev,
         {
-          id: Date.now() + Math.random(),
+          id: data.id || Date.now(),
           text: data.text,
           sender: "stranger",
-          status: "Received"
+          status: "Seen",
+          replyTo: data.replyTo || null,
+          reaction: null
         }
       ]);
 
       socket.emit("message-seen");
-    }
+    };
 
-    function onTyping() {
-      if (!typingRef.current) {
-        typingRef.current = true;
-        playTypingSound();
-      }
-
-      setTyping(true);
-    }
-
-    function onStopTyping() {
-      typingRef.current = false;
-      setTyping(false);
-    }
-
-    function onSeen() {
-      setMessages(previous =>
-        previous.map(message =>
-          message.sender === "me"
-            ? { ...message, status: "Seen" }
-            : message
+    const onEdit = (data) => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === data.id
+            ? { ...msg, text: data.text, edited: true }
+            : msg
         )
       );
-    }
+    };
 
-    function onStrangerLeft() {
+    const onReaction = (data) => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === data.id
+            ? { ...msg, reaction: data.reaction }
+            : msg
+        )
+      );
+    };
+
+    const onTyping = () => {
+      setTyping(true);
+      if (!typingSoundPlayedRef.current) {
+        typingSoundPlayedRef.current = true;
+        playTypingSound();
+      }
+    };
+
+    const onStopTyping = () => {
+      typingSoundPlayedRef.current = false;
+      setTyping(false);
+    };
+
+    const onSeen = () => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.sender === "me"
+            ? { ...msg, status: "Seen" }
+            : msg
+        )
+      );
+    };
+
+    const onStrangerLeft = () => {
       setMatched(false);
       setTyping(false);
-      typingRef.current = false;
+      typingSoundPlayedRef.current = false;
       setStrangerLeft(true);
-    }
+      showToast("Stranger has left the chat.");
+    };
 
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
-    socket.on("online-count", onOnlineCount);
+    socket.on("online-count", onOnline);
     socket.on("district-counts", onDistrictCounts);
     socket.on("matched", onMatched);
     socket.on("message", onMessage);
+    socket.on("edit-message", onEdit);
+    socket.on("message-reaction", onReaction);
     socket.on("stranger-typing", onTyping);
     socket.on("stranger-stop-typing", onStopTyping);
     socket.on("message-seen", onSeen);
     socket.on("stranger-left", onStrangerLeft);
 
+    if (socket.connected) setConnected(true);
+
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
-      socket.off("online-count", onOnlineCount);
+      socket.off("online-count", onOnline);
       socket.off("district-counts", onDistrictCounts);
       socket.off("matched", onMatched);
       socket.off("message", onMessage);
+      socket.off("edit-message", onEdit);
+      socket.off("message-reaction", onReaction);
       socket.off("stranger-typing", onTyping);
       socket.off("stranger-stop-typing", onStopTyping);
       socket.off("message-seen", onSeen);
       socket.off("stranger-left", onStrangerLeft);
     };
-  }, []);
-
-  // AUTO SCROLL
+  }, [soundEnabled]);
 
   useEffect(() => {
-    if (chatBoxRef.current) {
-      chatBoxRef.current.scrollTop =
-        chatBoxRef.current.scrollHeight;
-    }
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, typing]);
 
-  // START CHAT
-
-  function startChat(options = {}) {
-    prepareSound();
-
-    const selectedMode = options.mode || mode;
-    const selectedDivision = options.division || division;
-    const selectedDistrict = options.district || district;
-
-    if (!socket.connected) {
-      setNotice("Connecting to server... Please wait.");
-      socket.connect();
-      return;
-    }
-
+  function startChat() {
     setMessages([]);
-    setInput("");
     setMatched(false);
-    setSearching(true);
     setStrangerLeft(false);
+    setSearching(true);
     setTyping(false);
-    setNotice("");
+    setReplyingTo(null);
+    setEditingMessage(null);
 
-    typingRef.current = false;
-    clearTimeout(typingTimer.current);
+    let chatMode = "random";
 
-    let key = "random";
+    if (mode === "district") chatMode = `district-${district}`;
+    if (mode === "division") chatMode = `division-${division}`;
 
-    if (selectedMode === "district") {
-      key = `district-${selectedDistrict}`;
-      socket.emit("set-district", selectedDistrict);
-    }
-
-    if (selectedMode === "division") {
-      if (chatType === "all") {
-        key = `division-${selectedDivision}`;
-      } else {
-        key = `district-${selectedDistrict}`;
-        socket.emit("set-district", selectedDistrict);
-      }
-    }
-
-    socket.emit("find-stranger", {
-      mode: key,
-      division: selectedDivision,
-      district: selectedDistrict
-    });
+    socket.emit("find-stranger", chatMode);
   }
-
-  // DISTRICT DISCOVERY CLICK
 
   function startDistrictChat(name) {
-    const selectedDivision = Object.keys(divisions).find(item =>
-      divisions[item].includes(name)
-    );
-
-    if (!selectedDivision) return;
-
-    setDivision(selectedDivision);
+    setDivision(discoveryDivision);
     setDistrict(name);
     setMode("district");
-    setChatType("specific");
 
     socket.emit("set-district", name);
+    setMessages([]);
+    setMatched(false);
+    setStrangerLeft(false);
+    setSearching(true);
+    setShowDiscovery(false);
 
-    startChat({
-      mode: "district",
-      division: selectedDivision,
-      district: name
-    });
+    socket.emit("find-stranger", `district-${name}`);
   }
-
-  // SEND MESSAGE
-
-  function sendMessage(event) {
-    event.preventDefault();
-
-    const text = input.trim();
-
-    if (!text || !matched || !socket.connected) return;
-
-    setMessages(previous => [
-      ...previous,
-      {
-        id: Date.now(),
-        text,
-        sender: "me",
-        status: "Sent"
-      }
-    ]);
-
-    socket.emit("message", { text });
-
-    setInput("");
-    clearTimeout(typingTimer.current);
-    socket.emit("stop-typing");
-  }
-
-  // TYPING
-
-  function handleTyping(value) {
-    setInput(value);
-
-    if (!matched) return;
-
-    if (value.trim()) {
-      socket.emit("typing");
-
-      clearTimeout(typingTimer.current);
-
-      typingTimer.current = setTimeout(() => {
-        socket.emit("stop-typing");
-      }, 1000);
-    } else {
-      socket.emit("stop-typing");
-    }
-  }
-
-  // LEAVE CHAT
 
   function leaveChat() {
     socket.emit("leave-chat");
 
-    setMessages([]);
-    setInput("");
+    clearTimeout(typingTimer.current);
+
     setMatched(false);
     setSearching(false);
     setTyping(false);
+    typingSoundPlayedRef.current = false;
+    setMessages([]);
+    setInput("");
+    setReplyingTo(null);
+    setEditingMessage(null);
+    setSelectedMessage(null);
     setStrangerLeft(false);
-    typingRef.current = false;
+
+    showToast("You left the chat.");
+  }
+
+  function sendMessage(e) {
+    e?.preventDefault();
+
+    const value = input.trim();
+    if (!value || !matched) return;
+
+    if (editingMessage) {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === editingMessage.id
+            ? { ...msg, text: value, edited: true }
+            : msg
+        )
+      );
+
+      socket.emit("edit-message", {
+        id: editingMessage.id,
+        text: value
+      });
+
+      setEditingMessage(null);
+      setInput("");
+      return;
+    }
+
+    const id = `${socket.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const replyData = replyingTo
+      ? {
+          id: replyingTo.id,
+          text: replyingTo.text,
+          sender: replyingTo.sender
+        }
+      : null;
+
+    const message = {
+      id,
+      text: value,
+      sender: "me",
+      status: "Sent",
+      replyTo: replyData,
+      reaction: null
+    };
+    playSentSound();
+
+    setMessages((prev) => [...prev, message]);
+
+    socket.emit("message", {
+      id,
+      text: value,
+      replyTo: replyData
+    });
+
+    playSentSound();
+    setInput("");
+    setReplyingTo(null);
+
+    socket.emit("stop-typing");
+  }
+
+  function handleInput(value) {
+    setInput(value);
+
+    if (!matched) return;
+
+    // Correct backend event name:
+    socket.emit("typing");
 
     clearTimeout(typingTimer.current);
+
+    typingTimer.current = setTimeout(() => {
+      // Correct backend event name:
+      socket.emit("stop-typing");
+    }, 1000);
   }
 
-  // SOUND
+  function addReaction(message, reaction) {
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.id === message.id
+          ? { ...msg, reaction }
+          : msg
+      )
+    );
 
-  function toggleSound() {
-    const value = !soundEnabled;
+    socket.emit("message-reaction", {
+      id: message.id,
+      reaction
+    });
 
-    setSoundEnabled(value);
-    soundRef.current = value;
-
-    if (value) prepareSound();
+    setSelectedMessage(null);
   }
 
-  // COLORS
+  function editMessage(message) {
+    setEditingMessage(message);
+    setReplyingTo(null);
+    setInput(message.text);
+    setSelectedMessage(null);
+  }
 
-  const colors = dark
-    ? {
-        background: "#02040a",
-        card: "#060a13",
-        box: "#03060d",
-        text: "#f1f5ff",
-        muted: "#8492a8",
-        border: "#141d2e",
-        input: "#090f1c",
-        mine: "#155eef",
-        other: "#0b1424"
-      }
-    : {
-        background: "#eef3ff",
-        card: "#ffffff",
-        box: "#f5f7ff",
-        text: "#17233a",
-        muted: "#64748b",
-        border: "#dce4f2",
-        input: "#ffffff",
-        mine: "#2563eb",
-        other: "#e5eaf5"
-      };
+  function replyMessage(message) {
+    setReplyingTo(message);
+    setEditingMessage(null);
+    setSelectedMessage(null);
+  }
 
-  const buttonStyle = {
-    border: "none",
-    borderRadius: "10px",
-    padding: "12px 17px",
-    background: "#2563eb",
-    color: "#ffffff",
-    fontWeight: "bold",
-    cursor: "pointer"
+  function jumpToMessage(id) {
+    document
+      .getElementById(`message-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function startLongPress(message) {
+    clearTimeout(longPressTimer.current);
+
+    longPressTimer.current = setTimeout(() => {
+      setSelectedMessage(message);
+    }, 450);
+  }
+
+  function cancelLongPress() {
+    clearTimeout(longPressTimer.current);
+  }
+
+  function handleTouchStart(e, message) {
+    const touch = e.touches[0];
+
+    touchStart.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      message
+    };
+
+    startLongPress(message);
+  }
+
+  function handleTouchMove(e) {
+    if (!touchStart.current) return;
+
+    const touch = e.touches[0];
+    const dx = touch.clientX - touchStart.current.x;
+    const dy = touch.clientY - touchStart.current.y;
+
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+      cancelLongPress();
+    }
+  }
+
+  function handleTouchEnd(e) {
+    cancelLongPress();
+
+    if (!touchStart.current) return;
+
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - touchStart.current.x;
+
+    if (dx > 55) {
+      replyMessage(touchStart.current.message);
+    }
+
+    touchStart.current = null;
+  }
+
+  const styles = {
+    app: {
+      height: "var(--bd-visible-height, 100svh)",
+      minHeight: 0,
+      background: bg,
+      color: text,
+      fontFamily: "Arial, sans-serif",
+      padding: 6,
+      boxSizing: "border-box",
+      overflow: "hidden"
+    },
+    container: {
+      width: "100%",
+      maxWidth: "none",
+      margin: "0 auto",
+      height: "calc(var(--bd-visible-height, 100svh) - 12px)",
+      minHeight: 0,
+      display: "flex",
+      flexDirection: "column",
+      gap: 6
+    },
+    header: {
+      background: card,
+      border: `1px solid ${border}`,
+      borderRadius: 15,
+      padding: "6px 10px",
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 10,
+      flexWrap: "wrap"
+    },
+    button: {
+      border: "none",
+      borderRadius: 9,
+      padding: "6px 9px",
+      cursor: "pointer",
+      fontWeight: "bold",
+      fontSize: 11,
+      touchAction: "manipulation"
+    },
+    panel: {
+      background: card,
+      border: `1px solid ${border}`,
+      borderRadius: 15,
+      padding: 7
+    }
   };
 
-  const selectStyle = {
-    padding: "11px",
-    borderRadius: "10px",
-    border: `1px solid ${colors.border}`,
-    background: colors.input,
-    color: colors.text,
-    fontSize: "14px"
-  };
+  if (!rulesAccepted) {
+    return (
+      <div style={{
+        minHeight: "100svh",
+        background: "#050914",
+        color: "#f1f5f9",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 18,
+        fontFamily: "Arial, sans-serif",
+        boxSizing: "border-box"
+      }}>
+        <div style={{
+          width: "100%",
+          maxWidth: 520,
+          background: "#0b1220",
+          border: "1px solid #263b5c",
+          borderRadius: 18,
+          padding: "24px 20px",
+          boxShadow: "0 15px 45px rgba(0,0,0,.4)"
+        }}>
+          <div style={{ textAlign: "center", fontSize: 25, fontWeight: 900 }}>
+            BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+          </div>
+          <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 12, marginTop: 6 }}>
+            Community Rules & Safety Guidelines
+          </div>
+          <h2 style={{ fontSize: 19, margin: "24px 0 12px" }}>Before you start chatting</h2>
+          <p style={{ color: "#cbd5e1", fontSize: 13, lineHeight: 1.6 }}>
+            Please follow these rules to help keep BD Strangers safe and respectful.
+          </p>
+          <ol style={{ paddingLeft: 21, color: "#dbeafe", fontSize: 13, lineHeight: 1.85 }}>
+            <li>Respect everyone. Treat strangers politely.</li>
+            <li>Do not send abusive, sexual, threatening or harassing messages.</li>
+            <li>Never share passwords, financial details, home address or other private information.</li>
+            <li>Do not use this platform for illegal activities, scams or spam.</li>
+            <li>Be careful: people you meet here are strangers. Your safety is your responsibility.</li>
+            <li>Leave the chat if someone makes you feel unsafe.</li>
+          </ol>
+          <label style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            marginTop: 20,
+            padding: 12,
+            borderRadius: 10,
+            background: "#111f35",
+            fontSize: 13,
+            lineHeight: 1.5,
+            cursor: "pointer"
+          }}>
+            <input
+              type="checkbox"
+              checked={rulesChecked}
+              onChange={(e) => setRulesChecked(e.target.checked)}
+              style={{ width: 17, height: 17, accentColor: "#2563eb", marginTop: 1 }}
+            />
+            I agree to the Rules & Community Guidelines.
+          </label>
+          <button
+            disabled={!rulesChecked}
+            onClick={() => {
+              localStorage.setItem("bd-strangers-rules-accepted", "yes");
+              setRulesAccepted(true);
+            }}
+            style={{
+              width: "100%",
+              marginTop: 14,
+              padding: 13,
+              border: "none",
+              borderRadius: 10,
+              background: rulesChecked ? "#2563eb" : "#475569",
+              color: "white",
+              fontWeight: 800,
+              fontSize: 14,
+              cursor: rulesChecked ? "pointer" : "not-allowed"
+            }}
+          >
+            Agree & Continue →
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <main style={{
-      minHeight: "100dvh",
-      background: colors.background,
-      color: colors.text,
-      padding: "20px",
-      boxSizing: "border-box",
-      fontFamily: "Arial, sans-serif",
-      transition: "0.25s"
-    }}>
-
-      {/* HEADER */}
-
-      <header style={{
-        maxWidth: "1400px",
-        margin: "0 auto 18px",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: "12px"
-      }}>
-        <div>
-          <h1 style={{
-            margin: "0 0 0 8px",
-            color: "#3b82f6",
-            fontSize: "27px",
-            fontWeight: "900",
-            letterSpacing: "1.5px"
-          }}>
-            DISTRICT STRANGER
-          </h1>
-
-          <p style={{
-            color: colors.muted,
-            margin: "4px 0 0 9px",
-            fontSize: "11px",
-            letterSpacing: "0.4px"
-          }}>
-            Meet New People & Make New Friends
-          </p>
-        </div>
-
-        <button
-          onClick={() => setDark(!dark)}
-          style={{
-            ...buttonStyle,
-            background: dark ? "#facc15" : "#17233a",
-            color: dark ? "#17233a" : "#ffffff"
-          }}
-        >
-          {dark ? "☀️ Light Mode" : "🌙 Dark Mode"}
-        </button>
-      </header>
-
-      {/* CHAT CARD */}
-
-      <section style={{
-        maxWidth: "1400px",
-        height: "calc(100dvh - 145px)",
-        minHeight: "500px",
-        margin: "auto",
-        background: colors.card,
-        border: `1px solid ${colors.border}`,
-        borderRadius: "20px",
-        padding: "16px",
-        boxSizing: "border-box",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px"
-      }}>
-
-        {/* TOP BAR */}
-
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center"
-        }}>
-          <button
-            onClick={toggleSound}
-            style={{
-              ...buttonStyle,
-              background: soundEnabled ? "#087f5b" : "#64748b"
-            }}
-          >
-            {soundEnabled ? "🔊 Sound On" : "🔇 Sound Off"}
-          </button>
-
-          <div style={{
-            background: dark ? "#10251e" : "#dcfce7",
-            color: "#22c55e",
-            padding: "8px 13px",
-            borderRadius: "20px",
-            fontSize: "13px",
-            fontWeight: "bold"
-          }}>
-            🟢 Online: {online}
-          </div>
-        </div>
-
-        {/* DISTRICT DISCOVERY BUTTON */}
-
-        <button
-          onClick={() => setShowDiscovery(!showDiscovery)}
-          style={{
-            ...buttonStyle,
-            background: showDiscovery ? "#087f5b" : "#164eaa",
-            textAlign: "left"
-          }}
-        >
-          🇧🇩 District Discovery {showDiscovery ? "▲" : "▼"}
-        </button>
-
-        {/* DISTRICT DISCOVERY PANEL */}
-
-        {showDiscovery && (
-          <div style={{
-            background: colors.box,
-            border: `1px solid ${colors.border}`,
-            borderRadius: "13px",
-            padding: "12px",
-            maxHeight: "210px",
-            overflowY: "auto"
-          }}>
-            <div style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "10px",
-              marginBottom: "12px"
-            }}>
-              <strong>Explore Bangladesh's 64 Districts</strong>
-
-              <select
-                value={discoveryDivision}
-                onChange={e => setDiscoveryDivision(e.target.value)}
-                style={selectStyle}
-              >
-                {Object.keys(divisions).map(item => (
-                  <option key={item} value={item}>
-                    {item} Division
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
-              gap: "8px"
-            }}>
-              {divisions[discoveryDivision].map(name => (
-                <button
-                  key={name}
-                  onClick={() => startDistrictChat(name)}
-                  style={{
-                    border: `1px solid ${colors.border}`,
-                    borderRadius: "9px",
-                    padding: "10px",
-                    background: colors.card,
-                    color: colors.text,
-                    cursor: "pointer",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "5px",
-                    fontSize: "12px"
-                  }}
-                >
-                  <span>{name}</span>
-
-                  <span style={{
-                    color: "#22c55e",
-                    fontWeight: "bold",
-                    whiteSpace: "nowrap"
-                  }}>
-                    🟢 {districtCounts[name] || 0}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* CHAT MODE */}
-
-        <div style={{
-          display: "flex",
-          gap: "10px",
-          flexWrap: "wrap"
-        }}>
-          <select
-            value={mode}
-            onChange={e => setMode(e.target.value)}
-            style={selectStyle}
-          >
-            <option value="random">🌍 Random Chat</option>
-            <option value="division">🏙️ Division Chat</option>
-            <option value="district">📍 District Chat</option>
-          </select>
-
-          {mode === "division" && (
-            <>
-              <select
-                value={division}
-                onChange={e => {
-                  setDivision(e.target.value);
-                  setDistrict(divisions[e.target.value][0]);
-                }}
-                style={selectStyle}
-              >
-                {Object.keys(divisions).map(item => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-
-              <select
-                value={chatType}
-                onChange={e => setChatType(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="all">All Districts</option>
-                <option value="specific">Specific District</option>
-              </select>
-            </>
-          )}
-
-          {(mode === "district" ||
-            (mode === "division" && chatType === "specific")) && (
-            <select
-              value={district}
-              onChange={e => setDistrict(e.target.value)}
-              style={selectStyle}
-            >
-              {(mode === "district"
-                ? Object.values(divisions).flat()
-                : divisions[division]
-              ).map(item => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* MESSAGE BOX */}
-
-        <div
-          ref={chatBoxRef}
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
-            background: colors.box,
-            border: `1px solid ${colors.border}`,
-            borderRadius: "15px",
-            padding: "18px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "12px"
-          }}
-        >
-          {messages.length === 0 && !searching && (
-            <div style={{
-              margin: "auto",
-              textAlign: "center",
-              color: colors.muted
-            }}>
-              <h2>👋 Welcome to District Stranger</h2>
-              <p>Start chatting with someone new!</p>
-            </div>
-          )}
-
-          {searching && (
-            <p style={{
-              textAlign: "center",
-              color: "#3b82f6"
-            }}>
-              🔍 Finding a stranger...
-            </p>
-          )}
-
-          {messages.map(message => (
-            <div
-              key={message.id}
-              style={{
-                alignSelf: message.sender === "me"
-                  ? "flex-end"
-                  : "flex-start",
-                maxWidth: "75%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: message.sender === "me"
-                  ? "flex-end"
-                  : "flex-start"
-              }}
-            >
-              <div style={{
-                background: message.sender === "me"
-                  ? colors.mine
-                  : colors.other,
-                color: message.sender === "me"
-                  ? "#ffffff"
-                  : colors.text,
-                padding: "11px 15px",
-                borderRadius: "14px",
-                overflowWrap: "anywhere"
-              }}>
-                {message.text}
-              </div>
-
-              {message.sender === "me" && (
-                <small style={{
-                  marginTop: "4px",
-                  marginRight: "4px",
-                  fontSize: "11px",
-                  color: message.status === "Seen"
-                    ? "#22c55e"
-                    : colors.muted
-                }}>
-                  {message.status}
-                </small>
-              )}
-            </div>
-          ))}
-
-          {typing && (
-            <div style={{
-              alignSelf: "flex-start",
-              background: colors.other,
-              padding: "12px 17px",
-              borderRadius: "15px"
-            }}>
-              <span className="typing-dots">
-                <i></i><i></i><i></i>
-              </span>
-            </div>
-          )}
-
-          {strangerLeft && (
-            <p style={{
-              textAlign: "center",
-              color: "#f59e0b"
-            }}>
-              Stranger has left the chat.
-            </p>
-          )}
-
-          {notice && (
-            <p style={{
-              textAlign: "center",
-              color: "#f59e0b"
-            }}>
-              {notice}
-            </p>
-          )}
-        </div>
-
-        {/* MESSAGE INPUT */}
-
-        <form
-          onSubmit={sendMessage}
-          style={{
-            display: "flex",
-            gap: "10px"
-          }}
-        >
-          <input
-            value={input}
-            onChange={e => handleTyping(e.target.value)}
-            placeholder="Type your message..."
-            disabled={!matched}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              padding: "15px",
-              borderRadius: "12px",
-              border: `1px solid ${colors.border}`,
-              outline: "none",
-              background: colors.input,
-              color: colors.text,
-              fontSize: "15px"
-            }}
-          />
-
-          <button
-            type="submit"
-            disabled={!matched}
-            style={{
-              ...buttonStyle,
-              opacity: matched ? 1 : 0.5
-            }}
-          >
-            Send ➤
-          </button>
-        </form>
-
-        {/* BOTTOM BUTTONS */}
-
-        <div style={{
-          display: "flex",
-          gap: "10px",
-          flexWrap: "wrap"
-        }}>
-          <button
-            type="button"
-            onClick={startChat}
-            style={{
-              ...buttonStyle,
-              background: "#2563eb"
-            }}
-          >
-            {searching ? "Finding..." : "🔍 Start / Next Stranger"}
-          </button>
-
-          <button
-            type="button"
-            onClick={leaveChat}
-            style={{
-              ...buttonStyle,
-              background: "#dc2626"
-            }}
-          >
-            Leave Chat
-          </button>
-
-          <span style={{
-            marginLeft: "auto",
-            alignSelf: "center",
-            color: connected ? "#22c55e" : "#ef4444",
-            fontSize: "13px"
-          }}>
-            {connected ? "● Connected" : "● Disconnected"}
-          </span>
-        </div>
-
-      </section>
-
-      {/* ANIMATION */}
-
+    <div style={styles.app}>
       <style>{`
-        .typing-dots {
-          display: flex;
-          gap: 5px;
-        }
-
-        .typing-dots i {
+        * { box-sizing: border-box; }
+        html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+        body { overscroll-behavior: none; }
+        button, input, select { font-family: Arial, sans-serif; }
+        button { touch-action: manipulation; }
+        .chat-scroll { scrollbar-width: thin; }
+        .typing-dot {
           width: 7px;
           height: 7px;
-          background: #3b82f6;
           border-radius: 50%;
-          animation: typingAnimation 1s infinite ease-in-out;
+          background: #22c55e;
+          display: inline-block;
+          animation: typing 1.2s infinite ease-in-out;
         }
-
-        .typing-dots i:nth-child(2) {
-          animation-delay: 0.15s;
+        .typing-dot:nth-child(2) { animation-delay: .2s; }
+        .typing-dot:nth-child(3) { animation-delay: .4s; }
+        @keyframes typing {
+          0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+          30% { transform: translateY(-5px); opacity: 1; }
         }
-
-        .typing-dots i:nth-child(3) {
-          animation-delay: 0.3s;
+        @keyframes toastIn {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
         }
-
-        @keyframes typingAnimation {
-          0%, 60%, 100% {
-            transform: translateY(0);
-            opacity: 0.4;
-          }
-
-          30% {
-            transform: translateY(-6px);
-            opacity: 1;
-          }
-        }
-
-        @media (max-width: 600px) {
-          main {
-            padding: 10px !important;
-          }
-
-          section {
-            height: calc(100dvh - 125px) !important;
-            min-height: 0 !important;
-            padding: 10px !important;
-          }
+        .message-actions { animation: toastIn .15s ease-out; }
+        @media(max-width:600px) {
+          .main-chat { min-height: 0 !important; }
+          .chat-scroll { min-height: 0 !important; }
+          .desktop-title { font-size: 15px !important; }
         }
       `}</style>
 
-    </main>
+      <div style={styles.container}>
+
+        <header style={styles.header}>
+          <div>
+            <div className="desktop-title" style={{ fontWeight: 900, fontSize: 17, letterSpacing: 1 }}>
+              BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+            </div>
+            <div style={{ fontSize: 9, color: muted, marginTop: 2 }}>
+              Anonymous Chat • Across Bangladesh
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12, color: muted }}>
+              🟢 {online} Online
+            </span>
+
+            <button
+              style={{ ...styles.button, background: dark ? "#263247" : "#e2e8f0", color: text }}
+              onClick={() => setSoundEnabled(!soundEnabled)}
+            >
+              {soundEnabled ? "🔊 Sound On" : "🔇 Sound Off"}
+            </button>
+
+            <button
+              style={{ ...styles.button, background: dark ? "#263247" : "#e2e8f0", color: text }}
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? "☀️ Light" : "🌙 Dark"}
+            </button>
+          </div>
+        </header>
+
+        <div style={{
+          ...styles.panel,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 5,
+          flexWrap: "wrap"
+        }}>
+          <div style={{ fontSize: 10, color: muted }}>
+            {connected ? "🟢 Server Connected" : "🔴 Connecting..."}
+            {" • "}
+            {matched ? "Stranger Connected" : searching ? "Searching..." : "Not in a chat"}
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={startChat}
+              style={{ ...styles.button, background: "#16a34a", color: "white" }}
+            >
+              {matched ? "Next Stranger ➜" : searching ? "Searching..." : "Random Chat"}
+            </button>
+
+            <button
+              onClick={leaveChat}
+              style={{ ...styles.button, background: "#dc2626", color: "white" }}
+            >
+              Leave Chat
+            </button>
+          </div>
+        </div>
+
+        <div style={styles.panel}>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 5 }}>
+            {["random", "division", "district"].map((item) => (
+              <button
+                key={item}
+                onClick={() => {
+                  setMode(item);
+                  setSearching(false);
+                  setMatched(false);
+                  setMessages([]);
+                }}
+                style={{
+                  ...styles.button,
+                  background: mode === item ? "#16a34a" : bubble,
+                  color: mode === item ? "white" : text
+                }}
+              >
+                {item === "random" ? "🌍 Random" : item === "division" ? "🏙️ Division Chat" : "📍 District Chat"}
+              </button>
+            ))}
+
+            <button
+              onClick={() => setShowDiscovery(!showDiscovery)}
+              style={{ ...styles.button, background: "#2563eb", color: "white" }}
+            >
+              🧭 District Discovery
+            </button>
+          </div>
+
+          {mode === "division" && (
+            <select
+              value={division}
+              onChange={(e) => setDivision(e.target.value)}
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                border: `1px solid ${border}`,
+                background: card,
+                color: text
+              }}
+            >
+              {Object.keys(divisions).map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          )}
+
+          {mode === "district" && (
+            <select
+              value={district}
+              onChange={(e) => {
+                setDistrict(e.target.value);
+                socket.emit("set-district", e.target.value);
+              }}
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                border: `1px solid ${border}`,
+                background: card,
+                color: text
+              }}
+            >
+              {Object.values(divisions).flat().map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          )}
+
+          {showDiscovery && (
+            <div style={{ marginTop: 12, borderTop: `1px solid ${border}`, paddingTop: 12 }}>
+              <h4 style={{ margin: "0 0 10px" }}>Discover Bangladesh</h4>
+
+              <select
+                value={discoveryDivision}
+                onChange={(e) => setDiscoveryDivision(e.target.value)}
+                style={{
+                  padding: 10,
+                  borderRadius: 8,
+                  background: card,
+                  color: text,
+                  border: `1px solid ${border}`,
+                  marginBottom: 10
+                }}
+              >
+                {Object.keys(divisions).map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {divisions[discoveryDivision].map((name) => (
+                  <button
+                    key={name}
+                    onClick={() => startDistrictChat(name)}
+                    style={{ ...styles.button, background: bubble, color: text }}
+                  >
+                    {name} · {districtCounts[name] || 0}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <section
+          className="main-chat"
+          style={{
+            ...styles.panel,
+            flex: "1 1 0%",
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden"
+          }}
+        >
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            paddingBottom: 10,
+            borderBottom: `1px solid ${border}`
+          }}>
+            <strong>💬 Chat Room</strong>
+            <span style={{ fontSize: 12, color: matched ? "#22c55e" : muted }}>
+              {matched ? "● Connected" : searching ? "● Finding Stranger..." : "● Offline"}
+            </span>
+          </div>
+
+          <div
+            className="chat-scroll"
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: "8px 4px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12
+            }}
+          >
+            {!matched && messages.length === 0 && (
+              <div style={{ margin: "auto", textAlign: "center", color: muted, padding: 20 }}>
+                <div style={{ fontSize: 38 }}>🌍</div>
+                <h3 style={{ color: text }}>Welcome to BD Strangers</h3>
+                <p style={{ fontSize: 13 }}>
+                  {searching
+                    ? "Looking for someone to chat with..."
+                    : strangerLeft
+                    ? "Your stranger left. Find someone new!"
+                    : "Click Random Chat to meet a stranger."}
+                </p>
+              </div>
+            )}
+
+            {messages.map((msg) => (
+              <div
+                id={`message-${msg.id}`}
+                key={msg.id}
+                onTouchStart={(e) => handleTouchStart(e, msg)}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSelectedMessage(msg);
+                }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: msg.sender === "me" ? "flex-end" : "flex-start",
+                  position: "relative"
+                }}
+              >
+                <div
+                  style={{
+                    maxWidth: "82%",
+                    minWidth: 70,
+                    background: msg.sender === "me" ? "#2563eb" : bubble,
+                    color: msg.sender === "me" ? "white" : text,
+                    padding: "10px 12px",
+                    borderRadius: 13,
+                    overflowWrap: "anywhere",
+                    fontSize: 14,
+                    lineHeight: 1.5,
+                    userSelect: "none"
+                  }}
+                >
+                  {msg.replyTo && (
+                    <div
+                      onClick={() => jumpToMessage(msg.replyTo.id)}
+                      style={{
+                        background: "rgba(0,0,0,.17)",
+                        borderLeft: "3px solid #22c55e",
+                        padding: "6px 8px",
+                        borderRadius: 5,
+                        marginBottom: 7,
+                        cursor: "pointer",
+                        fontSize: 12
+                      }}
+                    >
+                      <strong>{msg.replyTo.sender === "me" ? "You" : "Stranger"}</strong>
+                      <div style={{ opacity: .8 }}>
+                        {msg.replyTo.text}
+                      </div>
+                    </div>
+                  )}
+
+                  {msg.text}
+
+                  {msg.edited && (
+                    <span style={{ fontSize: 10, opacity: .65, marginLeft: 6 }}>
+                      (edited)
+                    </span>
+                  )}
+                </div>
+
+                {msg.reaction && (
+                  <div style={{
+                    background: card,
+                    border: `1px solid ${border}`,
+                    borderRadius: 20,
+                    padding: "2px 7px",
+                    marginTop: -5,
+                    fontSize: 15
+                  }}>
+                    {msg.reaction}
+                  </div>
+                )}
+
+                {msg.sender === "me" && (
+                  <span style={{
+                    fontSize: 10,
+                    color: msg.status === "Seen" ? "#22c55e" : muted,
+                    marginTop: 3,
+                    marginRight: 3
+                  }}>
+                    {msg.status}
+                  </span>
+                )}
+
+                {selectedMessage?.id === msg.id && (
+                  <div
+                    className="message-actions"
+                    style={{
+                      position: "relative",
+                      zIndex: 5,
+                      display: "flex",
+                      gap: 5,
+                      flexWrap: "wrap",
+                      padding: 7,
+                      marginTop: 5,
+                      background: card,
+                      border: `1px solid ${border}`,
+                      borderRadius: 12,
+                      boxShadow: "0 5px 20px rgba(0,0,0,.2)"
+                    }}
+                  >
+                    {reactions.map((emoji) => (
+                      <button
+                        key={emoji}
+                        onClick={() => addReaction(msg, emoji)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          fontSize: 21,
+                          cursor: "pointer"
+                        }}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+
+                    <button
+                      onClick={() => replyMessage(msg)}
+                      style={{ ...styles.button, background: bubble, color: text, padding: "6px 9px" }}
+                    >
+                      ↩ Reply
+                    </button>
+
+                    {msg.sender === "me" && (
+                      <button
+                        onClick={() => editMessage(msg)}
+                        style={{ ...styles.button, background: "#2563eb", color: "white", padding: "6px 9px" }}
+                      >
+                        ✏️ Edit
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => setSelectedMessage(null)}
+                      style={{ ...styles.button, background: bubble, color: text, padding: "6px 9px" }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {typing && matched && (
+              <div style={{
+                alignSelf: "flex-start",
+                background: bubble,
+                padding: "10px 13px",
+                borderRadius: 12,
+                display: "flex",
+                gap: 5
+              }}>
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {(replyingTo || editingMessage) && (
+            <div style={{
+              background: bubble,
+              padding: 9,
+              borderRadius: 9,
+              marginBottom: 8,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center"
+            }}>
+              <div style={{ fontSize: 12 }}>
+                <strong>
+                  {editingMessage
+                    ? "✏️ Editing message"
+                    : "↩ Replying to " + (replyingTo.sender === "me" ? "yourself" : "stranger")}
+                </strong>
+                <div style={{ color: muted, marginTop: 3 }}>
+                  {editingMessage?.text || replyingTo?.text}
+                </div>
+              </div>
+
+              <button
+                onClick={() => {
+                  setReplyingTo(null);
+                  setEditingMessage(null);
+                  setInput("");
+                }}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: text,
+                  fontSize: 18,
+                  cursor: "pointer"
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={sendMessage}
+            style={{
+              display: "flex",
+              gap: 8,
+              paddingTop: 10,
+              borderTop: `1px solid ${border}`
+            }}
+          >
+            <input
+              value={input}
+              onChange={(e) => handleInput(e.target.value)}
+              placeholder={matched ? "Type your message..." : "Connect with a stranger first..."}
+              disabled={!matched}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                padding: 13,
+                borderRadius: 10,
+                border: `1px solid ${border}`,
+                background: dark ? "#0b1220" : "#f8fafc",
+                color: text,
+                outline: "none",
+                fontSize: 14
+              }}
+            />
+
+            <button
+              type="submit"
+              disabled={!matched || !input.trim()}
+              style={{
+                ...styles.button,
+                background: matched && input.trim() ? "#16a34a" : "#64748b",
+                color: "white"
+              }}
+            >
+              Send ➤
+            </button>
+          </form>
+
+          <div style={{ textAlign: "center", color: muted, fontSize: 10, marginTop: 8 }}>
+            Swipe right to reply • Long press for reactions
+          </div>
+        </section>
+
+        <div style={{ textAlign: "center", fontSize: 10, color: muted }}>
+          BD Strangers • Anonymous Bangladesh Chat
+        </div>
+
+      </div>
+
+      {!rulesAccepted && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 2000,
+          background: "rgba(2,6,23,.96)", display: "flex",
+          alignItems: "center", justifyContent: "center", padding: 18
+        }}>
+          <div style={{
+            width: "100%", maxWidth: 520, background: "#101b30",
+            color: "#f1f5f9", border: "1px solid #263b5d",
+            borderRadius: 18, padding: 24, boxShadow: "0 20px 70px rgba(0,0,0,.5)"
+          }}>
+            <div style={{ fontSize: 25, fontWeight: 900, textAlign: "center" }}>
+              BD <span style={{ color: "#22c55e" }}>STRANGERS</span>
+            </div>
+            <h2 style={{ textAlign: "center", margin: "10px 0 5px" }}>Community Rules</h2>
+            <p style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, marginTop: 0 }}>Please read before entering the chat.</p>
+            <ol style={{ lineHeight: 1.8, fontSize: 14, paddingLeft: 22 }}>
+              <li>সবার সঙ্গে সম্মানজনক আচরণ করুন।</li>
+              <li>অশালীন, হুমকিমূলক বা হয়রানিমূলক মেসেজ পাঠাবেন না।</li>
+              <li>ফোন নম্বর, ঠিকানা বা পাসওয়ার্ডের মতো ব্যক্তিগত তথ্য শেয়ার করবেন না।</li>
+              <li>অবৈধ বা ক্ষতিকর কাজে এই প্ল্যাটফর্ম ব্যবহার করবেন না।</li>
+              <li>অপরিচিত ব্যক্তির সঙ্গে কথা বলার সময় নিজের নিরাপত্তার বিষয়ে সতর্ক থাকুন।</li>
+            </ol>
+            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, margin: "18px 0" }}>
+              <input type="checkbox" checked={rulesChecked} onChange={(e) => setRulesChecked(e.target.checked)} style={{ width: 17, height: 17, accentColor: "#2563eb" }} />
+              I agree to the Rules & Community Guidelines
+            </label>
+            <button onClick={acceptRules} disabled={!rulesChecked} style={{
+              width: "100%", padding: 13, border: 0, borderRadius: 10,
+              background: rulesChecked ? "#2563eb" : "#475569", color: "white",
+              fontWeight: 800, cursor: rulesChecked ? "pointer" : "not-allowed"
+            }}>Agree & Continue →</button>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div style={{
+          position: "fixed",
+          top: 15,
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 1000,
+          background: "#166534",
+          color: "white",
+          padding: "12px 18px",
+          borderRadius: 10,
+          boxShadow: "0 5px 20px rgba(0,0,0,.3)",
+          fontSize: 13,
+          fontWeight: "bold",
+          width: "max-content",
+          maxWidth: "90%",
+          animation: "toastIn .2s ease-out"
+        }}>
+          {toast}
+        </div>
+      )}
+    </div>
   );
 }
